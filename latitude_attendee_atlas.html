@@ -137,6 +137,7 @@
           <div class="section"><h4>Looking for</h4><p id="detailLooking" class="muted">No attendee selected yet.</p></div>
           <div class="section"><h4>Signals</h4><div id="detailTags" class="chips"></div></div>
           <div class="section"><h4>Top suggested introductions</h4><div id="detailMatches" class="pair-grid"></div></div>
+          <div class="section"><h4>AI networking suggestions</h4><div class="outreach" id="aiSuggestBox"><span class="muted">Select someone, then click the button to get AI-powered networking tips.</span></div><button id="aiSuggestBtn" style="margin-top:10px;background:var(--accent);color:white;border:none;font-weight:700;">Get AI suggestions</button></div>
           <div class="section"><h4>Erin Meyer outreach lens</h4><div class="outreach" id="outreachBox">Select someone to generate an outreach approach note.</div></div>
           <div class="footer-note">Built from the attendee CSV only. Geographic and cultural details are not asserted unless they are explicit in the source descriptions. The outreach lens is a practical prompting aid, not a culture label.</div>
         </div>
@@ -266,6 +267,9 @@ function renderDetail(){
   document.getElementById("detailMatches").querySelectorAll("[data-open]").forEach(btn=>btn.onclick=()=>{ state.selectedId=btn.dataset.open; renderAll(); });
   document.getElementById("outreachBox").innerHTML = buildOutreachLens(person);
   const saveBtn=document.getElementById("saveBtn"); saveBtn.textContent = state.shortlist.includes(person.id) ? "Saved" : "Save"; saveBtn.onclick=()=>toggleShortlist(person.id);
+  document.getElementById("aiSuggestBox").innerHTML = `<span class="muted">Click "Get AI suggestions" to get AI-powered networking tips for ${escapeHtml(person.name)}.</span>`;
+  const aiBtn=document.getElementById("aiSuggestBtn"); aiBtn.disabled=false; aiBtn.textContent="Get AI suggestions";
+  aiBtn.onclick=()=>fetchAiSuggestion(person);
 }
 function toggleShortlist(id){ state.shortlist = state.shortlist.includes(id) ? state.shortlist.filter(x=>x!==id) : [...state.shortlist, id]; localStorage.setItem("latitude-shortlist", JSON.stringify(state.shortlist)); renderAll(); }
 function renderShortlist(){
@@ -277,6 +281,20 @@ function renderShortlist(){
 function downloadFile(name, content, type){ const blob=new Blob([content],{type:type}); const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url); }
 function exportShortlistJson(){ const items=state.shortlist.map(getPerson).filter(Boolean); downloadFile("latitude-shortlist.json", JSON.stringify(items,null,2), "application/json"); }
 function exportShortlistCsv(){ const items=state.shortlist.map(getPerson).filter(Boolean); const rows=[["name","website","linkedin","about","lookingFor","expertiseTags","needsTags"], ...items.map(p=>[p.name,p.website,p.linkedin,p.about,p.lookingFor,p.expertiseTags.join("; "),p.needsTags.join("; ")])]; const csv=rows.map(row=>row.map(cell=>`"${String(cell||"").replaceAll('"','""')}"`).join(",")).join("\n"); downloadFile("latitude-shortlist.csv", csv, "text/csv"); }
+async function fetchAiSuggestion(person){
+  const box=document.getElementById("aiSuggestBox"); const btn=document.getElementById("aiSuggestBtn");
+  btn.disabled=true; btn.textContent="Thinking…";
+  box.innerHTML=`<span class="muted">Generating AI suggestions for ${escapeHtml(person.name)}…</span>`;
+  const matchNames=topMatchesFor(person.id,4).map(m=>m.name);
+  try{
+    const res=await fetch("/api/ai-suggest",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({personName:person.name,personAbout:person.about,personLookingFor:person.lookingFor,personTags:[...person.expertiseTags,...person.needsTags],matchNames})});
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.error||"Request failed");
+    box.innerHTML=data.suggestion.replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>").replace(/\n/g,"<br>");
+  }catch(e){
+    box.innerHTML=`<span class="muted">Could not generate suggestions: ${escapeHtml(e.message)}</span>`;
+  }finally{ btn.disabled=false; btn.textContent="Get AI suggestions"; }
+}
 function renderAll(){ initControls(); renderStats(); renderMap(); renderMindmap(); renderMatches(); renderDetail(); renderShortlist(); }
 document.getElementById("exportJsonBtn").onclick=exportShortlistJson;
 document.getElementById("exportCsvBtn").onclick=exportShortlistCsv;
